@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from dotenv import load_dotenv
 from langgraph.graph import StateGraph, END
+from sklearn.metrics import mean_squared_error
 
 load_dotenv()
 
@@ -40,10 +41,13 @@ EXCLUDE_COLS = {
 }
 
 
+def rmse(y_true, y_pred):
+    return float(np.sqrt(mean_squared_error(y_true, y_pred)))
+
+
 def check_alerts(forecasts: Dict[str, float]) -> List[Dict[str, Any]]:
     alerts = []
 
-    # 1. AQI
     if forecasts.get("us_aqi", 0) >= 100:
         alerts.append({
             "metric": "us_aqi",
@@ -54,7 +58,6 @@ def check_alerts(forecasts: Dict[str, float]) -> List[Dict[str, Any]]:
             "outdoor_workers": "Wear N95 masks and take frequent breaks indoors.",
         })
 
-    # 2. Temperature (Heat / Cold)
     temp = forecasts.get("temperature_2m", 20)
     if temp >= 40:
         alerts.append({
@@ -75,7 +78,6 @@ def check_alerts(forecasts: Dict[str, float]) -> List[Dict[str, Any]]:
             "outdoor_workers": "Use insulated clothing and gloves.",
         })
 
-    # 3. UV Index
     if forecasts.get("uv_index", 0) >= 6:
         alerts.append({
             "metric": "uv_index",
@@ -86,7 +88,6 @@ def check_alerts(forecasts: Dict[str, float]) -> List[Dict[str, Any]]:
             "outdoor_workers": "Cover skin, use SPF 30+ and hats.",
         })
 
-    # 4. Wind
     if forecasts.get("wind_speed_10m", 0) >= 30:
         alerts.append({
             "metric": "wind_speed_10m",
@@ -97,7 +98,6 @@ def check_alerts(forecasts: Dict[str, float]) -> List[Dict[str, Any]]:
             "outdoor_workers": "Postpone non-essential outdoor work.",
         })
 
-    # 5. Precipitation
     if forecasts.get("precipitation_probability", 0) >= 70 or forecasts.get("precipitation", 0) >= 5:
         alerts.append({
             "metric": "precipitation_probability",
@@ -203,7 +203,6 @@ def forecast_agent_node(state: AgentWeatherState) -> AgentWeatherState:
             val = float(latest[metric].mean())
             forecasts[metric] = val
 
-    # Save to Forecast Ledger
     ledger_df = pd.DataFrame(ledger_rows)
     if not ledger_df.empty:
         try:
@@ -266,7 +265,7 @@ def drift_agent_node(state: AgentWeatherState) -> AgentWeatherState:
         feat_fg = fs.get_feature_group(name="agentweather_features", version=1)
         df = feat_fg.read().sort_values("timestamp")
 
-        # Simple data drift check: compare last 24h mean vs full historical mean
+        # --- 1. Data drift check ---
         for col in ["temperature_2m", "us_aqi", "relative_humidity_2m"]:
             if col not in df.columns:
                 continue
@@ -274,16 +273,57 @@ def drift_agent_node(state: AgentWeatherState) -> AgentWeatherState:
             hist_mean = float(df[col].iloc[:-24].mean())
             hist_std = float(df[col].iloc[:-24].std()) or 1.0
             score = abs(recent_mean - hist_mean) / hist_std
-            threshold = 2.0
-            if score > threshold:
+            if score > 2.0:
                 state["drift_events"].append({
                     "metric": col,
                     "drift_type": "data_drift",
                     "score": round(score, 3),
-                    "threshold": threshold,
+                    "threshold": 2.0,
                     "action": "flagged_for_retraining",
                 })
                 state["should_retrain"] = True
+
+        # --- 2. Model drift check ---
+        if os.path.exists("training_results.json"):
+            with open("training_results.json") as f:
+                tr_results = json.load(f)
+
+            for metric in ["temperature_2m", "us_aqi", "relative_humidity_2m"]:
+                if metric not in tr_results:
+                    continue
+                best_name = tr_results[metric]["best_model"]
+                val_rmse = tr_results[metric]["scores"][best_name]["val"]["rmse"]
+                if not np.isfinite(val_rmse) or val_rmse == 0:
+                    continue
+
+                try:
+                    fc_fg = fs.get_feature_group(name="agentweather_forecasts", version=1)
+                    fc_df = fc_fg.read()
+                    fc_metric = fc_df[fc_df["metric"] == metric].sort_values("timestamp").tail(24)
+                    if len(fc_metric) == 0:
+                        continue
+
+                    merged = pd.merge(
+                        fc_metric[["timestamp", "forecast"]],
+                        df[["timestamp", metric]],
+                        on="timestamp",
+                        how="inner",
+                    )
+                    if len(merged) < 5:
+                        continue
+                    recent_rmse = rmse(merged[metric].values, merged["forecast"].values)
+                    threshold = val_rmse * 1.3
+                    if recent_rmse > threshold:
+                        state["drift_events"].append({
+                            "metric": metric,
+                            "drift_type": "model_drift",
+                            "score": round(float(recent_rmse), 3),
+                            "threshold": round(float(threshold), 3),
+                            "action": "triggered_retraining",
+                        })
+                        state["should_retrain"] = True
+                except Exception as e:
+                    print(f"Model drift check skipped for {metric}: {e}")
     except Exception as e:
         print("Drift check warning:", e)
 
@@ -349,7 +389,6 @@ def main():
 
     final_state = graph.invoke(initial_state)
 
-    # Write logs to Hopsworks
     project = hopsworks.login(
         api_key_value=HOPSWORKS_API_KEY,
         project=HOPSWORKS_PROJECT_NAME,
@@ -407,7 +446,6 @@ def main():
         fg_drift.insert(drift_df)
         print(f"Wrote {len(drift_df)} rows to agentweather_drift_logs.")
 
-    # Save latest run locally for dashboard/report
     with open("latest_agent_run.json", "w") as f:
         json.dump(final_state, f, indent=2, default=str)
 
