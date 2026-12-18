@@ -1,3 +1,6 @@
 hopsworks[python]
 python-dotenv
 pandas
+numpy
+streamlit
+matplotlib
