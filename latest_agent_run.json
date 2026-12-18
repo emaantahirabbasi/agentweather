@@ -1,0 +1,62 @@
+{
+  "forecasts": {
+    "temperature_2m": 8.2,
+    "relative_humidity_2m": 73.0,
+    "precipitation": 0.3209363015457935,
+    "precipitation_probability": 24.166734768086314,
+    "wind_speed_10m": 3.698675243486052,
+    "wind_direction_10m": 251.340432665535,
+    "uv_index": 0.7708333333333334,
+    "us_aqi": 164.64582954054814
+  },
+  "alerts": [
+    {
+      "metric": "us_aqi",
+      "value": 164.6,
+      "level": "Unhealthy",
+      "general_public": "Limit prolonged outdoor exertion.",
+      "sensitive_groups": "Reduce outdoor activity; keep windows closed.",
+      "outdoor_workers": "Wear N95 masks and take frequent breaks indoors."
+    }
+  ],
+  "alerts_summary": "Unhealthy (us_aqi=164.6)",
+  "weather_report": "Islamabad 24h outlook: 8.2\u00b0C, humidity 73%, AQI 165, rain chance 24%, UV 0.8.",
+  "drift_events": [],
+  "agent_logs": [
+    {
+      "timestamp": "2026-12-18 19:16:56.697555+00:00",
+      "log_id": "alert_agent_1797621416697",
+      "agent": "alert_agent",
+      "prompt": "Write a concise public weather safety alert for Islamabad based on these hazards: [{\"metric\": \"us_aqi\", \"value\": 164.6, \"level\": \"Unhealthy\", \"general_public\": \"Limit prolonged outdoor exertion.\", \"sensitive_groups\": \"Reduce outdoor activity; keep windows closed.\", \"outdoor_workers\": \"Wear N95 masks and take frequent breaks indoors.\"}]. Include advice for general public, sensitive groups, and outdoor workers.",
+      "response": "Unhealthy (us_aqi=164.6)",
+      "latency_ms": 732,
+      "status": "failed"
+    },
+    {
+      "timestamp": "2026-12-18 19:17:06.642051+00:00",
+      "log_id": "weather_report_agent_1797621426642",
+      "agent": "weather_report_agent",
+      "prompt": "Write a short news-style 24-hour weather report for Islamabad. Temperature: 8.2\u00b0C, Humidity: 73%, AQI: 165, Rain probability: 24%, UV index: 0.8, Wind: 3.7 km/h. Active alerts: 1. Keep it professional and concise.",
+      "response": "Islamabad 24h outlook: 8.2\u00b0C, humidity 73%, AQI 165, rain chance 24%, UV 0.8.",
+      "latency_ms": 267,
+      "status": "failed"
+    }
+  ],
+  "failure_logs": [
+    {
+      "timestamp": "2026-12-18 19:16:56.697299+00:00",
+      "failure_id": "alert_agent_1797621416697",
+      "agent": "alert_agent",
+      "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.1-8b-instant` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}",
+      "prompt": "Write a concise public weather safety alert for Islamabad based on these hazards: [{\"metric\": \"us_aqi\", \"value\": 164.6, \"level\": \"Unhealthy\", \"general_public\": \"Limit prolonged outdoor exertion.\", \"sensitive_groups\": \"Reduce outdoor activity; keep windows closed.\", \"outdoor_workers\": \"Wear N95 masks and take frequent breaks indoors.\"}]. Include advice for general public, sensitive groups, and outdoor workers."
+    },
+    {
+      "timestamp": "2026-12-18 19:17:06.641903+00:00",
+      "failure_id": "weather_report_agent_1797621426641",
+      "agent": "weather_report_agent",
+      "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.1-8b-instant` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}",
+      "prompt": "Write a short news-style 24-hour weather report for Islamabad. Temperature: 8.2\u00b0C, Humidity: 73%, AQI: 165, Rain probability: 24%, UV index: 0.8, Wind: 3.7 km/h. Active alerts: 1. Keep it professional and concise."
+    }
+  ],
+  "should_retrain": false
+}
