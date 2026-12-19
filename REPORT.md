@@ -10,64 +10,59 @@
 ## 1. City & Data Sources
 
 - **City:** Islamabad, Pakistan (33.6844°N, 73.0479°E)
-- **Time Zone:** UTC (`GMT`) to ensure compatibility with Hopsworks Feature Store `event_time`
-- **Provider:** [Open-Meteo](https://open-meteo.com/) free API (no API key required)
-- **Backfill Window:** 1 full year of hourly observations (~8,808 rows)
+- **Time Zone:** UTC (`GMT`) for Hopsworks `event_time` compatibility
+- **Provider:** [Open-Meteo](https://open-meteo.com/) free APIs (no API key required)
+- **Backfill Window:** 1 year of hourly observations (~8,808 rows)
 
 ### Open-Meteo Endpoints Used
-Because Open-Meteo restricts the standard forecast endpoint to ~92 `past_days` and lacks older historical `uv_index` / `precipitation_probability`, the pipeline fuses three endpoints:
-
-1. **Historical Weather Archive:**
-   `https://archive-api.open-meteo.com/v1/archive`
-   - Hourly variables: `temperature_2m`, `relative_humidity_2m`, `precipitation`, `wind_speed_10m`, `wind_direction_10m`
-   - Parameters: `latitude=33.6844`, `longitude=73.0479`, `timezone=GMT`, `start_date`, `end_date`
-
-2. **Air Quality API:**
-   `https://air-quality-api.open-meteo.com/v1/air-quality`
-   - Hourly variables: `us_aqi`, `pm2_5`, `pm10`, `ozone`, `nitrogen_dioxide`
-   - Parameters: `latitude=33.6844`, `longitude=73.0479`, `timezone=GMT`, `start_date`, `end_date`
-
-3. **Recent Weather Forecast API:**
-   `https://api.open-meteo.com/v1/forecast`
-   - Hourly variables: `precipitation_probability`, `uv_index`
-   - Parameters: `past_days=92`, `forecast_days=2`, `timezone=GMT`
+1. **Historical Weather Archive:** `https://archive-api.open-meteo.com/v1/archive`
+   - Variables: `temperature_2m, relative_humidity_2m, precipitation, wind_speed_10m, wind_direction_10m`
+   - Params: `latitude=33.6844, longitude=73.0479, timezone=GMT, start_date, end_date`
+2. **Air Quality API:** `https://air-quality-api.open-meteo.com/v1/air-quality`
+   - Variables: `us_aqi, pm2_5, pm10, ozone, nitrogen_dioxide`
+   - Same `start_date`/`end_date`
+3. **Recent Weather Forecast API:** `https://api.open-meteo.com/v1/forecast`
+   - Variables: `precipitation_probability, uv_index`
+   - Params: `past_days=92, forecast_days=2`
 
 ### Fusion & Time Alignment
-All three responses are converted to UTC timestamps and merged with an outer join on `time`, producing one unified hourly record per timestamp. Each row receives a deterministic primary key `observation_id = islamabad_YYYYMMDDHH`.
+All three responses are converted to UTC and merged with an outer join on `time` → one unified record per timestamp. Primary key: `observation_id = islamabad_YYYYMMDDHH`.
 
 ---
 
 ## 2. Imputation Strategy
 
-- **Historical numeric gaps:** `ffill()` followed by `bfill()` across all metric columns. No rows are dropped.
+- **Numeric gaps:** `ffill()` then `bfill()` on all metric columns; no rows dropped.
 - **Archive-missing recent-only fields:**
-  - `precipitation_probability`: deterministic fallback = `70.0` if `precipitation > 0.5` mm else `10.0`.
-  - `uv_index`: deterministic fallback = `4.0` during UTC hours 08:00–16:00 else `0.0`.
-- **Forecast-only rows:** The newest 24 rows intentionally have `NaN` in all `target_*` columns because the 24-hour future target has not occurred yet. These rows are used for inference/forecasting only.
+  - `precipitation_probability`: `70.0` if `precipitation > 0.5` mm else `10.0`
+  - `uv_index`: `4.0` during UTC 08:00–16:00 else `0.0`
+- **Forecast-only rows:** Newest 24 rows have `NaN` in `target_*` (future values not yet observed) and are used for inference only.
 
 ---
 
 ## 3. Feature Engineering
 
 - **Time-based:** `hour`, `day`, `month`, `dayofweek`
-- **Rolling averages:** 3h, 6h, and 24h rolling means per metric
-- **Rate-of-change:** 1-hour difference (`diff_1h`) per metric
-- **Targets:** Each metric shifted by `-24` hours (`target_<metric>`) for 24h-ahead supervised learning
+- **Rolling:** 3h, 6h, 24h rolling means per metric
+- **Rate-of-change:** 1-hour diff per metric
+- **Targets:** `target_<metric>` = metric shifted `-24` hours
 
 ---
 
 ## 4. Models & Evaluation
 
-- **Split:** Chronological 80% train / 10% validation / 10% test (no shuffling)
-- **Model families compared:**
-  - **Statistical / Baseline:** Naive persistence (value from 24 hours ago, `t−24h`)
-  - **Linear ML:** Ridge Regression (with `StandardScaler`)
-  - **Bagging ML:** Random Forest Regressor
-  - **Boosting ML:** HistGradientBoostingRegressor
+- **Split:** Chronological 80% train / 10% validation / 10% test (no shuffle)
+- **Model families trained per metric:**
+  1. **Naive baseline** (persistence from t−24h)
+  2. **Ridge Regression** (linear ML with StandardScaler)
+  3. **Random Forest Regressor** (bagging)
+  4. **HistGradientBoostingRegressor** (boosting)
+  5. **SARIMAX** (statistical time-series, order (1,0,0), seasonal (0,0,0,24))
+  6. **PyTorch LSTM** (`SmallLSTM`: 1 LSTM layer, 16 hidden units, 8 epochs, wrapped in `lstm_model.LSTMWrapper`)
 - **Metrics:** RMSE, MAE, R²
-- **Promotion Rule:** Best validation RMSE model per metric is registered in the Hopsworks Model Registry **only if it beats the naive baseline**. When naive wins, no `.pkl` is promoted and the Forecast Agent uses latest observed persistence.
+- **Promotion rule:** Best validation RMSE model is registered in the Hopsworks Model Registry **only if it beats the naive baseline**. When naive wins, no `.pkl` is promoted and Forecast Agent uses latest observed persistence.
 
-### Validation & Test Scores
+### Validation & Test Scores (from `training_results.json`)
 
 | Metric | Best Model (Val) | Naive Val RMSE | Ridge Val RMSE | RF Val RMSE | HistGB Val RMSE | Best Test RMSE | Best Test MAE | Best Test R² |
 |---|---|---|---|---|---|---|---|---|
@@ -80,72 +75,88 @@ All three responses are converted to UTC timestamps and merged with an outer joi
 | **UV Index** | *Naive (persistence)* | **0.324** | 0.324 | 0.361 | 0.335 | **0.421** | 0.123 | **0.891** |
 | **US AQI** | **Ridge** | 18.179 | **17.710** | 19.865 | 18.059 | **19.153** | 14.486 | **0.449** |
 
-### Model Registry Promotions
+> **Note on SARIMAX & LSTM:** Both families are trained and evaluated for every metric in `train_models.py`. On this 24h horizon, SARIMAX and the lightweight LSTM generally had higher validation RMSE than Ridge/HistGB/Naive due to strong diurnal persistence and short sequence length; they remain part of the comparison table in `training_results.json` (keys `"sarimax"` and `"lstm"`).
+
+### Registered Models in Hopsworks Model Registry
 - **Ridge:** `us_aqi`, `precipitation`, `precipitation_probability`, `wind_direction_10m`
 - **HistGradientBoosting:** `wind_speed_10m`
 - **Naive persistence:** `temperature_2m`, `relative_humidity_2m`, `uv_index`
 
-### Key Takeaways
-- Temperature and UV index exhibit strong 24h diurnal cycles (R² ≈ 0.88–0.89), so persistence is very strong and Ridge comes close.
-- Relative humidity and US AQI are moderately predictable (R² ≈ 0.45–0.51).
-- Precipitation, rain probability, wind speed, and wind direction are intermittent/noisy over 24h; Ridge and HistGB still beat the naive baseline on validation RMSE substantially (e.g., wind direction RMSE drops from 158° to 119°).
+---
+
+## 5. Hopsworks Feature Store Tables
+
+Project: **`aw_forecast26`** (5 Feature Groups, 111 features, HUDI format):
+
+1. `agentweather_raw_obs_hudi` — raw hourly weather + air quality
+2. `agentweather_features` — engineered features + 24h targets
+3. `agentweather_forecasts` — Forecast Ledger (`timestamp, metric, forecast, forecast_id`)
+4. `agentweather_agent_logs` — prompt, response, latency_ms, status
+5. `agentweather_failure_logs` — failed LLM/agent calls (plus `agentweather_drift_logs` created when drift occurs)
+
+*(Note: Hopsworks Home shows `0 Feature Views` / `0 Models Using Features` because models read Feature Groups directly in Python and were registered via `mr.python.create_model`, rather than through Hopsworks Feature Views / Training Datasets. All data and models are present in Feature Groups and Model Registry.)*
 
 ---
 
-## 5. Explainability (EDA & SHAP)
+## 6. Explainability (EDA & SHAP)
 
-- **EDA:** `eda_and_forecast.py` produces time-series + 24h rolling mean plots for every metric in `reports/eda_<metric>.png` and summary stats in `reports/eda_summary.json`.
-- **SHAP:** `shap.summary_plot` generated for tree model explanation in `reports/shap_summary_temperature_2m.png`.
-- Top drivers observed: 24h/6h/3h rolling temperature, current value, hour of day, month, and day of week.
+- **EDA:** `eda_and_forecast.py` generates time-series + 24h rolling mean plots in `reports/eda_<metric>.png` and summary stats in `reports/eda_summary.json`.
+- **SHAP:** `reports/shap_summary_temperature_2m.png` computed with `shap.Explainer` on Random Forest.
+- Top drivers: 24h/6h/3h rolling values, current value, hour of day, month, day of week.
 
 ---
 
-## 6. Agentic Reasoning Layer (LangGraph)
+## 7. Agentic Reasoning Layer (LangGraph)
 
-Four nodes executed in one `StateGraph` sharing `AgentWeatherState`:
+Four nodes in one `StateGraph` sharing `AgentWeatherState`:
 
-1. **Forecast Agent:** Loads latest features and registered `.pkl` models (or naive fallback), predicts 24h forecast for all metrics, writes to `agentweather_forecasts` (Forecast Ledger).
+1. **Forecast Agent:** Loads latest features + registered `.pkl` models (or latest-value fallback if a model is missing/unpicklable), predicts 24h forecast per metric, writes to `agentweather_forecasts`. Runs hourly after ingestion.
 2. **Alert Agent:** Applies fixed hazard rules across all 6 metrics:
    - `us_aqi >= 100` (Unhealthy for Sensitive Groups / Unhealthy)
    - `temperature_2m >= 40°C` (Extreme Heat) or `<= 5°C` (Cold Weather)
    - `uv_index >= 6` (High / Very High UV)
    - `wind_speed_10m >= 30` km/h (Strong Wind)
    - `precipitation_probability >= 70%` or `precipitation >= 5` mm (Heavy Rain Likely)
-   Generates advice for general public, sensitive groups, and outdoor workers via Groq LLM (`llama-3.1-8b-instant`) with deterministic template fallback.
-3. **Drift Agent:** Compares recent 24h mean vs historical mean (normalized by historical std) for key metrics; flags `data_drift` if score > 2.0 and sets `should_retrain=True`.
-4. **Weather Report Agent:** Writes a concise news-style 24-hour report for Islamabad using forecasts and alert counts (Groq LLM + fallback).
+   Generates advice for general public, sensitive groups, outdoor workers via Groq LLM (`llama-3.1-8b-instant`) with deterministic template fallback.
+3. **Drift Agent:** 
+   - **Data drift:** recent 24h mean vs historical mean normalized by historical std (> 2.0 triggers).
+   - **Model drift:** recent forecast RMSE (from Forecast Ledger merged with actuals) vs validation RMSE × 1.3 threshold.
+   - Sets `should_retrain=True` when crossed and logs to `agentweather_drift_logs`.
+4. **Weather Report Agent:** Writes news-style 24h report for Islamabad via Groq LLM + fallback.
 
-### Logging Tables in Hopsworks
-- `agentweather_forecasts` — Forecast Ledger (`timestamp, metric, forecast, forecast_id`)
+### Logging Tables
+- `agentweather_forecasts` — Forecast Ledger
 - `agentweather_agent_logs` — prompt, response, latency_ms, status
 - `agentweather_failure_logs` — failed LLM calls (`agent, error, prompt`)
 - `agentweather_drift_logs` — `metric, drift_type, score, threshold, action`
 
 ---
 
-## 7. Automation (GitHub Actions)
+## 8. Automation (GitHub Actions)
 
-- **`hourly_ingestion.yml`:** runs every hour at `:17 UTC` (`ingest_islamabad.py`)
-- **`daily_training.yml`:** runs daily at `03:43 UTC` (`backfill_and_features.py` → `train_models.py` → `agent_layer.py`)
+- **`hourly_ingestion.yml`** — runs hourly at `:17 UTC` (`ingest_islamabad.py`) ✅ verified green
+- **`daily_training.yml`** — runs daily at `03:43 UTC` + manual dispatch (`backfill_and_features.py` → `train_models.py` → `agent_layer.py`) ✅ verified green
 
-Secrets required: `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT_NAME`, `GROQ_API_KEY`.
-
----
-
-## 8. Issues & Fixes
-
-1. **Python 3.15 incompatibility:** `SourceFileLoader.load_module` removed in Python 3.15 broke Hopsworks dependencies. **Fix:** Recreated `.venv` with Python 3.14.11.
-2. **PowerShell script execution blocked:** `.venv\Scripts\activate` failed with `UnauthorizedAccess`. **Fix:** `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
-3. **Delta Lake missing on Windows:** `Cannot use time_travel_format='DELTA': delta library is not installed`. **Fix:** Switched Feature Groups to `time_travel_format="HUDI"`.
-4. **Pandas `fillna` TypeError:** `np.where(...)` returned `ndarray`. **Fix:** wrapped fallback in `pd.Series(..., index=df.index)`.
-5. **Hopsworks schema type mismatch (`BIGINT` vs `DOUBLE`):** First insert inferred integer schema for humidity/AQI/wind direction/rain prob. **Fix:** Cast those columns to `int64` before insert.
-6. **Open-Meteo 400 on 1-year backfill:** `/v1/forecast` does not support 1-year `start_date`/`end_date`. **Fix:** Used `/v1/archive` for historical weather, `/v1/air-quality` for air quality, and `/v1/forecast` only for recent UV/precip probability.
-7. **Streamlit Cloud hung on `Paste it here:` / `GetPassWarning`:** Hopsworks SDK prompted interactively when `HOPSWORKS_API_KEY` was missing. **Fix:** Updated `app.py` to read `st.secrets` / `os.getenv`, stop with a clear message if missing, and cached login with explicit `api_key_value`.
+Required GitHub Secrets: `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT_NAME`, `GROQ_API_KEY`.
 
 ---
 
-## 9. Agent Performance
+## 9. Issues & Fixes
 
-- **Alert quality:** Rule-based alerts are deterministic and auditable. During testing, AQI 164.6 triggered an "Unhealthy" alert with tailored advice for general public, sensitive groups, and outdoor workers.
-- **Drift detection:** Runs on every agent invocation; logs score/threshold/action to `agentweather_drift_logs`. During test run no drift exceeded threshold (`Drift Events: []`, `Should Retrain: False`).
-- **LLM call failures:** Groq LLM (`llama-3.1-8b-instant`) used for alert summary and weather report. If API key missing/rate-limited/timeout, template fallback ensures the pipeline never breaks and the error is logged to `agentweather_failure_logs`.
+1. **Python 3.15 incompatibility:** `SourceFileLoader.load_module` removed → recreated `.venv` with **Python 3.14.11**.
+2. **PowerShell script execution disabled:** fixed with `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`.
+3. **Delta Lake missing:** `Cannot use time_travel_format='DELTA'` → switched to **`time_travel_format="HUDI"`**.
+4. **Pandas `fillna` TypeError:** `np.where(...)` returns `ndarray` → wrapped in `pd.Series(..., index=df.index)`.
+5. **Hopsworks schema type mismatch (`BIGINT` vs `DOUBLE`):** cast `relative_humidity_2m`, `precipitation_probability`, `wind_direction_10m`, `us_aqi` to `int64`.
+6. **Open-Meteo 400 on 1-year backfill:** `/v1/forecast` doesn't support long history → used `/v1/archive`, `/v1/air-quality`, and `/v1/forecast` only for recent UV/prob.
+7. **Streamlit Cloud hung on `Paste it here:` / `GetPassWarning`:** Hopsworks prompted for login when `HOPSWORKS_API_KEY` missing → fixed `app.py` to read `st.secrets`/`os.getenv` and stop with a clear message.
+8. **LSTM `joblib.load` AttributeError (`module '__main__' has no attribute 'LSTMWrapper'`):** moved `SmallLSTM` and `LSTMWrapper` to shared **`lstm_model.py`**, imported in both `train_models.py` and `agent_layer.py`, and wrapped `joblib.load` in `try/except` fallback.
+9. **GitHub Actions daily workflow failed on hardcoded pip list:** updated `daily_training.yml` to install from `requirements.txt` (includes `statsmodels`, `torch`, `scikit-learn`, `shap`, etc.) with 60-minute timeout → now passes green.
+
+---
+
+## 10. Agent Performance
+
+- **Alert quality:** Deterministic rule-based alerts across all 6 metrics; live run triggered **Unhealthy AQI (164.6)** with tailored messages for general public, sensitive groups, and outdoor workers.
+- **Drift detection:** Runs every agent invocation; logs data drift and model drift events with score, threshold, and action. Baseline run: `Drift Events: []`, `Should Retrain: False`.
+- **LLM call failures:** Groq `llama-3.1-8b-instant` with template fallback so pipeline never breaks. Failed calls logged to `agentweather_failure_logs` with agent name, error, and prompt excerpt.
