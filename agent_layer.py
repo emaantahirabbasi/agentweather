@@ -8,6 +8,7 @@ import hopsworks
 import joblib
 import numpy as np
 import pandas as pd
+import requests
 from dotenv import load_dotenv
 from langgraph.graph import StateGraph, END
 from sklearn.metrics import mean_squared_error
@@ -332,6 +333,29 @@ def drift_agent_node(state: AgentWeatherState) -> AgentWeatherState:
                     print(f"Model drift check skipped for {metric}: {e}")
     except Exception as e:
         print("Drift check warning:", e)
+
+    # 3. Trigger extra training run via GitHub Actions dispatch if drift crossed threshold
+    if state.get("should_retrain"):
+        github_token = os.getenv("GITHUB_PAT")
+        repo = os.getenv("GITHUB_REPO", "emaantahirabbasi/agentweather")
+        if github_token:
+            try:
+                url = f"https://api.github.com/repos/{repo}/actions/workflows/daily_training.yml/dispatches"
+                headers = {
+                    "Authorization": f"Bearer {github_token}",
+                    "Accept": "application/vnd.github+json",
+                }
+                resp = requests.post(
+                    url,
+                    headers=headers,
+                    json={"ref": "main"},
+                    timeout=15,
+                )
+                print(f"Drift-triggered training dispatch status: {resp.status_code}")
+            except Exception as e:
+                print("Could not trigger GitHub training dispatch:", e)
+        else:
+            print("GITHUB_PAT not set; skipping automatic GitHub training dispatch.")
 
     print(f"Drift events detected: {len(state['drift_events'])}")
     return state

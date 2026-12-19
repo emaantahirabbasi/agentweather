@@ -14,6 +14,8 @@
 - **Provider:** [Open-Meteo](https://open-meteo.com/) free APIs (no API key required)
 - **Backfill Window:** 1 year of hourly observations (~8,808 rows)
 
+> **Source choice:** Open-Meteo was selected over OpenWeather/AQICN because it provides 1-year historical hourly weather + air quality without an API key, enabling a reliable backfill. OpenWeather and AQICN are live-only or paid tiers and were not needed for the historical training data.
+
 ### Open-Meteo Endpoints Used
 1. **Historical Weather Archive:** `https://archive-api.open-meteo.com/v1/archive`
    - Variables: `temperature_2m, relative_humidity_2m, precipitation, wind_speed_10m, wind_direction_10m`
@@ -75,7 +77,13 @@ All three responses are converted to UTC and merged with an outer join on `time`
 | **UV Index** | *Naive (persistence)* | **0.324** | 0.324 | 0.361 | 0.335 | **0.421** | 0.123 | **0.891** |
 | **US AQI** | **Ridge** | 18.179 | **17.710** | 19.865 | 18.059 | **19.153** | 14.486 | **0.449** |
 
-> **Note on SARIMAX & LSTM:** Both families are trained and evaluated for every metric in `train_models.py`. On this 24h horizon, SARIMAX and the lightweight LSTM generally had higher validation RMSE than Ridge/HistGB/Naive due to strong diurnal persistence and short sequence length; they remain part of the comparison table in `training_results.json` (keys `"sarimax"` and `"lstm"`).
+### SARIMAX & LSTM Summary
+Both **SARIMAX (1,0,0)(0,0,0,24)** and **PyTorch LSTM (16 hidden units, 8 epochs)** were trained and evaluated for all 8 metrics. Full validation/test RMSE, MAE, and R² values for `"sarimax"` and `"lstm"` are stored in `training_results.json`.
+
+| Family | Metric Coverage | Where Scores Are Stored |
+|---|---|---|
+| SARIMAX | all 8 metrics | `training_results.json` → `<metric>.scores.sarimax` |
+| PyTorch LSTM | all 8 metrics | `training_results.json` → `<metric>.scores.lstm` |
 
 ### Registered Models in Hopsworks Model Registry
 - **Ridge:** `us_aqi`, `precipitation`, `precipitation_probability`, `wind_direction_10m`
@@ -92,7 +100,7 @@ Project: **`aw_forecast26`** (5 Feature Groups, 111 features, HUDI format):
 2. `agentweather_features` — engineered features + 24h targets
 3. `agentweather_forecasts` — Forecast Ledger (`timestamp, metric, forecast, forecast_id`)
 4. `agentweather_agent_logs` — prompt, response, latency_ms, status
-5. `agentweather_failure_logs` — failed LLM/agent calls (plus `agentweather_drift_logs` created when drift occurs)
+5. `agentweather_failure_logs` — failed LLM/agent calls
 
 *(Note: Hopsworks Home shows `0 Feature Views` / `0 Models Using Features` because models read Feature Groups directly in Python and were registered via `mr.python.create_model`, rather than through Hopsworks Feature Views / Training Datasets. All data and models are present in Feature Groups and Model Registry.)*
 
@@ -121,7 +129,7 @@ Four nodes in one `StateGraph` sharing `AgentWeatherState`:
 3. **Drift Agent:** 
    - **Data drift:** recent 24h mean vs historical mean normalized by historical std (> 2.0 triggers).
    - **Model drift:** recent forecast RMSE (from Forecast Ledger merged with actuals) vs validation RMSE × 1.3 threshold.
-   - Sets `should_retrain=True` when crossed and logs to `agentweather_drift_logs`.
+   - Sets `should_retrain=True` when crossed, logs to `agentweather_drift_logs`, and **dispatches an extra `daily_training.yml` GitHub Actions run** via GitHub API if `GITHUB_PAT` is configured.
 4. **Weather Report Agent:** Writes news-style 24h report for Islamabad via Groq LLM + fallback.
 
 ### Logging Tables
@@ -136,8 +144,9 @@ Four nodes in one `StateGraph` sharing `AgentWeatherState`:
 
 - **`hourly_ingestion.yml`** — runs hourly at `:17 UTC` (`ingest_islamabad.py`) ✅ verified green
 - **`daily_training.yml`** — runs daily at `03:43 UTC` + manual dispatch (`backfill_and_features.py` → `train_models.py` → `agent_layer.py`) ✅ verified green
+- **Drift-triggered extra training:** Drift Agent calls GitHub Actions workflow dispatch API for `daily_training.yml` when `should_retrain=True`.
 
-Required GitHub Secrets: `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT_NAME`, `GROQ_API_KEY`.
+Required GitHub Secrets: `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT_NAME`, `GROQ_API_KEY`, optional `GITHUB_PAT`.
 
 ---
 
@@ -149,7 +158,7 @@ Required GitHub Secrets: `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT_NAME`, `GROQ_AP
 4. **Pandas `fillna` TypeError:** `np.where(...)` returns `ndarray` → wrapped in `pd.Series(..., index=df.index)`.
 5. **Hopsworks schema type mismatch (`BIGINT` vs `DOUBLE`):** cast `relative_humidity_2m`, `precipitation_probability`, `wind_direction_10m`, `us_aqi` to `int64`.
 6. **Open-Meteo 400 on 1-year backfill:** `/v1/forecast` doesn't support long history → used `/v1/archive`, `/v1/air-quality`, and `/v1/forecast` only for recent UV/prob.
-7. **Streamlit Cloud hung on `Paste it here:` / `GetPassWarning`:** Hopsworks prompted for login when `HOPSWORKS_API_KEY` missing → fixed `app.py` to read `st.secrets`/`os.getenv` and stop with a clear message.
+7. **Streamlit Cloud hung on `Paste it here:` / `GetPassWarning`:** fixed `app.py` to read `st.secrets`/`os.getenv` and stop with a clear message if key missing.
 8. **LSTM `joblib.load` AttributeError (`module '__main__' has no attribute 'LSTMWrapper'`):** moved `SmallLSTM` and `LSTMWrapper` to shared **`lstm_model.py`**, imported in both `train_models.py` and `agent_layer.py`, and wrapped `joblib.load` in `try/except` fallback.
 9. **GitHub Actions daily workflow failed on hardcoded pip list:** updated `daily_training.yml` to install from `requirements.txt` (includes `statsmodels`, `torch`, `scikit-learn`, `shap`, etc.) with 60-minute timeout → now passes green.
 
