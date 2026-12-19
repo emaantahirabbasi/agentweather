@@ -12,6 +12,8 @@ from dotenv import load_dotenv
 from langgraph.graph import StateGraph, END
 from sklearn.metrics import mean_squared_error
 
+from lstm_model import SmallLSTM, LSTMWrapper  # ensures joblib can unpickle LSTM
+
 load_dotenv()
 
 HOPSWORKS_API_KEY = os.getenv("HOPSWORKS_API_KEY")
@@ -188,9 +190,14 @@ def forecast_agent_node(state: AgentWeatherState) -> AgentWeatherState:
 
     for metric in METRICS:
         model_path = f"agentweather_{metric}_best.pkl"
+        preds = None
         if os.path.exists(model_path):
-            model = joblib.load(model_path)
-            preds = model.predict(latest[feature_cols].values)
+            try:
+                model = joblib.load(model_path)
+                preds = model.predict(latest[feature_cols].values)
+            except Exception as e:
+                print(f"Could not load {model_path} ({e}); falling back to latest value.")
+        if preds is not None:
             forecasts[metric] = float(np.mean(preds))
             for ts, p in zip(latest["timestamp"], preds):
                 ledger_rows.append({
@@ -200,8 +207,7 @@ def forecast_agent_node(state: AgentWeatherState) -> AgentWeatherState:
                     "forecast_id": f"{metric}_{ts.strftime('%Y%m%d%H')}",
                 })
         else:
-            val = float(latest[metric].mean())
-            forecasts[metric] = val
+            forecasts[metric] = float(latest[metric].mean())
 
     ledger_df = pd.DataFrame(ledger_rows)
     if not ledger_df.empty:
@@ -265,7 +271,7 @@ def drift_agent_node(state: AgentWeatherState) -> AgentWeatherState:
         feat_fg = fs.get_feature_group(name="agentweather_features", version=1)
         df = feat_fg.read().sort_values("timestamp")
 
-        # --- 1. Data drift check ---
+        # 1. Data drift
         for col in ["temperature_2m", "us_aqi", "relative_humidity_2m"]:
             if col not in df.columns:
                 continue
@@ -283,7 +289,7 @@ def drift_agent_node(state: AgentWeatherState) -> AgentWeatherState:
                 })
                 state["should_retrain"] = True
 
-        # --- 2. Model drift check ---
+        # 2. Model drift
         if os.path.exists("training_results.json"):
             with open("training_results.json") as f:
                 tr_results = json.load(f)

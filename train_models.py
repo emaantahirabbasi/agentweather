@@ -16,6 +16,8 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
+from lstm_model import SmallLSTM, LSTMWrapper
+
 warnings.filterwarnings("ignore")
 
 load_dotenv()
@@ -42,29 +44,6 @@ EXCLUDE_COLS = {
     "target_uv_index", "target_us_aqi", "target_pm2_5",
     "target_pm10", "target_ozone", "target_nitrogen_dioxide",
 }
-
-
-class SmallLSTM(nn.Module):
-    def __init__(self, input_dim):
-        super().__init__()
-        self.lstm = nn.LSTM(input_dim, 16, batch_first=True)
-        self.fc = nn.Linear(16, 1)
-
-    def forward(self, x):
-        out, _ = self.lstm(x)
-        return self.fc(out[:, -1, :]).squeeze(-1)
-
-
-class LSTMWrapper:
-    def __init__(self, model, scaler):
-        self.model = model
-        self.scaler = scaler
-
-    def predict(self, X):
-        Xs = self.scaler.transform(X)
-        Xt = torch.tensor(Xs, dtype=torch.float32).unsqueeze(1)
-        with torch.no_grad():
-            return self.model(Xt).numpy()
 
 
 def train_lstm(X_tr, y_tr, X_va, y_va, epochs=8):
@@ -159,11 +138,9 @@ def main():
         X_te, y_te = te[feature_cols].values, te[target_col].values
 
         # 1. Naive baseline
-        naive_va = va[metric].values
-        naive_te = te[metric].values
         naive_scores = {
-            "val": evaluate(y_va, naive_va),
-            "test": evaluate(y_te, naive_te),
+            "val": evaluate(y_va, va[metric].values),
+            "test": evaluate(y_te, te[metric].values),
         }
 
         # 2. Ridge
@@ -190,7 +167,7 @@ def main():
             "test": evaluate(y_te, hgb.predict(X_te)),
         }
 
-        # 5. SARIMAX (statistical family)
+        # 5. SARIMAX
         try:
             sar_series = pd.concat([tr[metric], va[metric]]).reset_index(drop=True)
             sar = SARIMAX(
@@ -201,14 +178,10 @@ def main():
                 enforce_invertibility=False,
             )
             sar_fit = sar.fit(disp=False)
-            n_va = len(va)
-            n_te = len(te)
-            forecast_all = sar_fit.forecast(steps=n_va + n_te).values
-            sar_va_pred = forecast_all[:n_va]
-            sar_te_pred = forecast_all[n_va:n_va + n_te]
+            forecast_all = sar_fit.forecast(steps=len(va) + len(te)).values
             sar_scores = {
-                "val": evaluate(y_va, sar_va_pred),
-                "test": evaluate(y_te, sar_te_pred),
+                "val": evaluate(y_va, forecast_all[:len(va)]),
+                "test": evaluate(y_te, forecast_all[len(va):len(va) + len(te)]),
             }
         except Exception as e:
             print(f"SARIMAX failed for {metric}: {e}")
@@ -217,7 +190,7 @@ def main():
                 "test": {"rmse": float("inf"), "mae": float("inf"), "r2": -999},
             }
 
-        # 6. LSTM (deep learning family)
+        # 6. LSTM
         try:
             lstm_model, lstm_va_pred = train_lstm(X_tr, y_tr, X_va, y_va)
             lstm_te_pred = lstm_model.predict(X_te)
