@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from langgraph.graph import StateGraph, END
 from sklearn.metrics import mean_squared_error
 
-from lstm_model import SmallLSTM, LSTMWrapper  # ensures joblib can unpickle LSTM
+from lstm_model import SmallLSTM, LSTMWrapper
 
 load_dotenv()
 

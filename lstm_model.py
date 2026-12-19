@@ -1,6 +1,5 @@
 import torch
 import torch.nn as nn
-from sklearn.preprocessing import StandardScaler
 
 
 class SmallLSTM(nn.Module):

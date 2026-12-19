@@ -1,61 +1,61 @@
 {
   "forecasts": {
-    "temperature_2m": 8.2,
-    "relative_humidity_2m": 73.0,
-    "precipitation": 0.3209363015457935,
-    "precipitation_probability": 24.166734768086314,
-    "wind_speed_10m": 3.698675243486052,
-    "wind_direction_10m": 251.340432665535,
-    "uv_index": 0.7708333333333334,
-    "us_aqi": 164.64582954054814
+    "temperature_2m": 9.7,
+    "relative_humidity_2m": 76.97306306761119,
+    "precipitation": 0.39769185915461663,
+    "precipitation_probability": 20.994032862149055,
+    "wind_speed_10m": 4.004455148472203,
+    "wind_direction_10m": 205.67968275245812,
+    "uv_index": 0.38958333333333334,
+    "us_aqi": 163.63319537137684
   },
   "alerts": [
     {
       "metric": "us_aqi",
-      "value": 164.6,
+      "value": 163.6,
       "level": "Unhealthy",
       "general_public": "Limit prolonged outdoor exertion.",
       "sensitive_groups": "Reduce outdoor activity; keep windows closed.",
       "outdoor_workers": "Wear N95 masks and take frequent breaks indoors."
     }
   ],
-  "alerts_summary": "Unhealthy (us_aqi=164.6)",
-  "weather_report": "Islamabad 24h outlook: 8.2\u00b0C, humidity 73%, AQI 165, rain chance 24%, UV 0.8.",
+  "alerts_summary": "Unhealthy (us_aqi=163.6)",
+  "weather_report": "Islamabad 24h outlook: 9.7\u00b0C, humidity 77%, AQI 164, rain chance 21%, UV 0.4.",
   "drift_events": [],
   "agent_logs": [
     {
-      "timestamp": "2026-12-18 19:16:56.697555+00:00",
-      "log_id": "alert_agent_1797621416697",
+      "timestamp": "2026-12-19 09:55:39.514652+00:00",
+      "log_id": "alert_agent_1797674139514",
       "agent": "alert_agent",
-      "prompt": "Write a concise public weather safety alert for Islamabad based on these hazards: [{\"metric\": \"us_aqi\", \"value\": 164.6, \"level\": \"Unhealthy\", \"general_public\": \"Limit prolonged outdoor exertion.\", \"sensitive_groups\": \"Reduce outdoor activity; keep windows closed.\", \"outdoor_workers\": \"Wear N95 masks and take frequent breaks indoors.\"}]. Include advice for general public, sensitive groups, and outdoor workers.",
-      "response": "Unhealthy (us_aqi=164.6)",
-      "latency_ms": 732,
+      "prompt": "Write a concise public weather safety alert for Islamabad based on these hazards: [{\"metric\": \"us_aqi\", \"value\": 163.6, \"level\": \"Unhealthy\", \"general_public\": \"Limit prolonged outdoor exertion.\", \"sensitive_groups\": \"Reduce outdoor activity; keep windows closed.\", \"outdoor_workers\": \"Wear N95 masks and take frequent breaks indoors.\"}]. Include advice for general public, sensitive groups, and outdoor workers.",
+      "response": "Unhealthy (us_aqi=163.6)",
+      "latency_ms": 679,
       "status": "failed"
     },
     {
-      "timestamp": "2026-12-18 19:17:06.642051+00:00",
-      "log_id": "weather_report_agent_1797621426642",
+      "timestamp": "2026-12-19 09:55:56.187038+00:00",
+      "log_id": "weather_report_agent_1797674156187",
       "agent": "weather_report_agent",
-      "prompt": "Write a short news-style 24-hour weather report for Islamabad. Temperature: 8.2\u00b0C, Humidity: 73%, AQI: 165, Rain probability: 24%, UV index: 0.8, Wind: 3.7 km/h. Active alerts: 1. Keep it professional and concise.",
-      "response": "Islamabad 24h outlook: 8.2\u00b0C, humidity 73%, AQI 165, rain chance 24%, UV 0.8.",
-      "latency_ms": 267,
+      "prompt": "Write a short news-style 24-hour weather report for Islamabad. Temperature: 9.7\u00b0C, Humidity: 77%, AQI: 164, Rain probability: 21%, UV index: 0.4, Wind: 4.0 km/h. Active alerts: 1. Keep it professional and concise.",
+      "response": "Islamabad 24h outlook: 9.7\u00b0C, humidity 77%, AQI 164, rain chance 21%, UV 0.4.",
+      "latency_ms": 260,
       "status": "failed"
     }
   ],
   "failure_logs": [
     {
-      "timestamp": "2026-12-18 19:16:56.697299+00:00",
-      "failure_id": "alert_agent_1797621416697",
+      "timestamp": "2026-12-19 09:55:39.514388+00:00",
+      "failure_id": "alert_agent_1797674139514",
       "agent": "alert_agent",
       "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.1-8b-instant` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}",
-      "prompt": "Write a concise public weather safety alert for Islamabad based on these hazards: [{\"metric\": \"us_aqi\", \"value\": 164.6, \"level\": \"Unhealthy\", \"general_public\": \"Limit prolonged outdoor exertion.\", \"sensitive_groups\": \"Reduce outdoor activity; keep windows closed.\", \"outdoor_workers\": \"Wear N95 masks and take frequent breaks indoors.\"}]. Include advice for general public, sensitive groups, and outdoor workers."
+      "prompt": "Write a concise public weather safety alert for Islamabad based on these hazards: [{\"metric\": \"us_aqi\", \"value\": 163.6, \"level\": \"Unhealthy\", \"general_public\": \"Limit prolonged outdoor exertion.\", \"sensitive_groups\": \"Reduce outdoor activity; keep windows closed.\", \"outdoor_workers\": \"Wear N95 masks and take frequent breaks indoors.\"}]. Include advice for general public, sensitive groups, and outdoor workers."
     },
     {
-      "timestamp": "2026-12-18 19:17:06.641903+00:00",
-      "failure_id": "weather_report_agent_1797621426641",
+      "timestamp": "2026-12-19 09:55:56.186864+00:00",
+      "failure_id": "weather_report_agent_1797674156186",
       "agent": "weather_report_agent",
       "error": "Error code: 404 - {'error': {'message': 'The model `llama-3.1-8b-instant` does not exist or you do not have access to it.', 'type': 'invalid_request_error', 'code': 'model_not_found'}}",
-      "prompt": "Write a short news-style 24-hour weather report for Islamabad. Temperature: 8.2\u00b0C, Humidity: 73%, AQI: 165, Rain probability: 24%, UV index: 0.8, Wind: 3.7 km/h. Active alerts: 1. Keep it professional and concise."
+      "prompt": "Write a short news-style 24-hour weather report for Islamabad. Temperature: 9.7\u00b0C, Humidity: 77%, AQI: 164, Rain probability: 21%, UV index: 0.4, Wind: 4.0 km/h. Active alerts: 1. Keep it professional and concise."
     }
   ],
   "should_retrain": false

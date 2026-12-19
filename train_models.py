@@ -137,7 +137,7 @@ def main():
         X_va, y_va = va[feature_cols].values, va[target_col].values
         X_te, y_te = te[feature_cols].values, te[target_col].values
 
-        # 1. Naive baseline
+        # 1. Naive
         naive_scores = {
             "val": evaluate(y_va, va[metric].values),
             "test": evaluate(y_te, te[metric].values),
