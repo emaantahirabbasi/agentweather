@@ -139,8 +139,8 @@ def call_llm_with_fallback(agent_name, prompt, fallback_text):
             "timestamp": datetime.now(timezone.utc),
             "failure_id": f"{agent_name}_{int(time.time()*1000)}",
             "agent": agent_name,
-            "error": str(e)[:500],
-            "prompt": prompt[:500],
+            "error": str(e)[:100],
+            "prompt": prompt[:100],
         }
         print(f"[{agent_name}] LLM failed ({e}); using template fallback.")
 
@@ -149,8 +149,8 @@ def call_llm_with_fallback(agent_name, prompt, fallback_text):
         "timestamp": datetime.now(timezone.utc),
         "log_id": f"{agent_name}_{int(time.time()*1000)}",
         "agent": agent_name,
-        "prompt": prompt[:500],
-        "response": response_text[:500],
+        "prompt": prompt[:100],
+        "response": response_text[:100],
         "latency_ms": int(latency * 1000),
         "status": status,
     }
