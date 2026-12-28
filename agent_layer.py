@@ -126,7 +126,7 @@ def call_llm_with_fallback(agent_name, prompt, fallback_text):
         from groq import Groq
         client = Groq(api_key=GROQ_API_KEY)
         resp = client.chat.completions.create(
-            model="llama-3.1-8b-instant",
+            model="openai/gpt-oss-20b",
             messages=[{"role": "user", "content": prompt}],
             max_tokens=300,
             temperature=0.4,
@@ -139,7 +139,7 @@ def call_llm_with_fallback(agent_name, prompt, fallback_text):
             "timestamp": datetime.now(timezone.utc),
             "failure_id": f"{agent_name}_{int(time.time()*1000)}",
             "agent": agent_name,
-            "error": str(e),
+            "error": str(e)[:500],
             "prompt": prompt[:500],
         }
         print(f"[{agent_name}] LLM failed ({e}); using template fallback.")
@@ -149,8 +149,8 @@ def call_llm_with_fallback(agent_name, prompt, fallback_text):
         "timestamp": datetime.now(timezone.utc),
         "log_id": f"{agent_name}_{int(time.time()*1000)}",
         "agent": agent_name,
-        "prompt": prompt[:1000],
-        "response": response_text[:1000],
+        "prompt": prompt[:500],
+        "response": response_text[:500],
         "latency_ms": int(latency * 1000),
         "status": status,
     }
